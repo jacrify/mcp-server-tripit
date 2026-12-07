@@ -7,6 +7,8 @@ import { TripIt } from "tripit";
 const tripit = new TripIt({ username: "offline", password: "offline" });
 const objects = new Map<string, Record<string, any>>();
 
+const responseKey = (type: string) => type === "car" ? "CarObject" : type === "activity" ? "ActivityObject" : "LodgingObject";
+
 let counter = 0;
 
 Object.assign(tripit, {
@@ -19,12 +21,12 @@ Object.assign(tripit, {
       return {};
     }
     return {
-      [type === "car" ? "CarObject" : "LodgingObject"]: structuredClone(object),
+      [responseKey(type)]: structuredClone(object),
     };
   },
   apiPost: async (path: string, payload: Record<string, any>) => {
-    const type = path.includes("/car/") ? "car" : "lodging";
-    const key = type === "car" ? "CarObject" : "LodgingObject";
+    const type = /\/activity(?:\/|$)/.test(path) ? "activity" : path.includes("/car/") ? "car" : "lodging";
+    const key = responseKey(type);
     const object = structuredClone(payload[key]);
     object.uuid ??= `synthetic-${++counter}`;
     object.is_display_name_auto_generated = object.display_name ? false : true;
@@ -41,9 +43,61 @@ mock.module("../src/client", () => ({
   withTripIt: async (fn: (client: any) => unknown) => fn(tripit),
 }));
 
+const { registerActivityTools } = await import("../src/tools/activities");
 const { registerCarTools } = await import("../src/tools/cars");
 const { registerHotelTools } = await import("../src/tools/hotels");
 const { registerDocumentTools } = await import("../src/tools/documents");
+
+test("activity tools publish clickable Website support and preserve routes during edits", async () => {
+  const server = new McpServer({ name: "activity-test", version: "1" });
+  registerActivityTools(server);
+  const client = new Client({ name: "activity-test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    if (result.isError) throw new Error(JSON.stringify(result.content));
+    return (result.structuredContent as Record<string, any>).ActivityObject;
+  };
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["tripit_activities_create", "tripit_activities_update"]) {
+      const schema = tools.find((t) => t.name === name)!.inputSchema;
+      expect(schema.properties).toHaveProperty("website");
+      expect(schema.properties).toHaveProperty("notes");
+      expect(schema.required).not.toContain("website");
+    }
+    const website = "https://www.google.com/maps/dir/?api=1&origin=A%20B&destination=C&travelmode=walking&waypoints=D%7CE";
+    const created = await call("tripit_activities_create", {
+      trip: "trip-1", name: "Walk", startDate: "2030-01-01", startTime: "10:00",
+      endDate: "2030-01-01", endTime: "12:00", timezone: "Australia/Melbourne",
+      address: "1 Example Street", locationName: "Start", website, notes: "Route notes",
+    });
+    expect(created.supplier_url).toBe(website);
+    expect(created.notes).toBe("Route notes");
+    const edited = await call("tripit_activities_update", {
+      id: created.uuid, website: "https://example.com/new-route?x=1&y=2",
+    });
+    expect(edited.supplier_url).toBe("https://example.com/new-route?x=1&y=2");
+    expect(edited.notes).toBe(created.notes);
+    expect(edited.StartDateTime).toEqual(created.StartDateTime);
+    expect(edited.EndDateTime).toEqual(created.EndDateTime);
+    const renamed = await call("tripit_activities_update", { id: created.uuid, name: "Renamed walk" });
+    expect(renamed.supplier_url).toBe(edited.supplier_url);
+    expect(renamed.notes).toBe(created.notes);
+    for (const website of ["not-a-url", "javascript:alert(1)", "file:///tmp/a"]) {
+      const invalid = await client.callTool({ name: "tripit_activities_update", arguments: { id: created.uuid, website } });
+      expect(invalid.isError).toBe(true);
+    }
+    const unchanged = await call("tripit_activities_get", { id: created.uuid });
+    expect(unchanged.supplier_url).toBe(edited.supplier_url);
+    await call("tripit_activities_delete", { id: created.uuid });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
 
 test("MCP tools call the pinned library for CRUD, edits and document preservation", async () => {
   const server = new McpServer({ name: "offline-test", version: "1" });

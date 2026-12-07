@@ -3,6 +3,13 @@ import * as z from "zod/v4";
 import { withTripIt } from "../client";
 import { jsonResult } from "../results";
 
+const websiteSchema = z
+  .string()
+  .url()
+  .regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL.")
+  .optional()
+  .describe("Clickable Website link, including Google Maps walking directions. Use this instead of putting a URL only in plain-text notes.");
+
 export function registerActivityTools(server: McpServer): void {
   server.registerTool(
     "tripit_activities_get",
@@ -24,7 +31,7 @@ export function registerActivityTools(server: McpServer): void {
     "tripit_activities_create",
     {
       title: "TripIt Activities Create",
-      description: "Add an activity to a trip.",
+      description: "Add an activity to a trip. Put clickable route or venue links in website; notes are plain text.",
       inputSchema: {
         trip: z.string().min(1).describe("Trip UUID or Trip ID."),
         name: z.string().min(1).describe("Activity name."),
@@ -39,6 +46,8 @@ export function registerActivityTools(server: McpServer): void {
         state: z.string().optional().describe("State or province."),
         zip: z.string().optional().describe("Postal code."),
         country: z.string().optional().describe("Country code."),
+        website: websiteSchema,
+        notes: z.string().optional().describe("Activity notes (plain text; use website for clickable links)."),
       },
     },
     async (args) =>
@@ -58,6 +67,8 @@ export function registerActivityTools(server: McpServer): void {
             state: args.state,
             zip: args.zip,
             country: args.country,
+            website: args.website,
+            notes: args.notes,
           }),
         )) as Record<string, unknown>,
       ),
@@ -67,7 +78,7 @@ export function registerActivityTools(server: McpServer): void {
     "tripit_activities_update",
     {
       title: "TripIt Activities Update",
-      description: "Update an existing activity.",
+      description: "Update an activity. Use website for a clickable route or venue link; notes are plain text. Omitted website and notes are preserved.",
       inputSchema: {
         id: z.string().min(1).describe("Activity ID or UUID."),
         trip: z.string().optional().describe("Trip UUID or Trip ID."),
@@ -83,7 +94,8 @@ export function registerActivityTools(server: McpServer): void {
         state: z.string().optional().describe("State or province."),
         zip: z.string().optional().describe("Postal code."),
         country: z.string().optional().describe("Country code."),
-        notes: z.string().optional().describe("Activity notes."),
+        notes: z.string().optional().describe("Activity notes (plain text; use website for clickable links)."),
+        website: websiteSchema,
       },
     },
     async (args) =>
@@ -105,6 +117,7 @@ export function registerActivityTools(server: McpServer): void {
             zip: args.zip,
             country: args.country,
             notes: args.notes,
+            website: args.website,
           }),
         )) as Record<string, unknown>,
       ),

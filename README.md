@@ -103,3 +103,16 @@ changes within one process. Edits in another process or the TripIt app can still
 race.
 
 Car support builds on [John P White (@diverdown1964)'s PR #2](https://github.com/dvcrn/mcp-server-tripit/pull/2).
+
+## Clickable activity links
+
+For `tripit_activities_create` and `tripit_activities_update`, put Google Maps routes or venue links in `website`. TripIt displays that field as a clickable Website link; activity notes are plain text. Both tools also accept `notes`, and activity updates preserve omitted website and notes values.
+
+```json
+{
+  "id": "ACTIVITY_UUID",
+  "website": "https://www.google.com/maps/dir/?api=1&origin=A&destination=B&travelmode=walking"
+}
+```
+
+This fork pins the TripIt client to the matching `jacrify/tripit-js` commit for its `supplier_url` API mapping. Install with `bun install --frozen-lockfile`, then run `bun run check`, `bun test`, and `bun run build`. Restart the MCP connection after installing a new build so clients refresh the tool schemas.
